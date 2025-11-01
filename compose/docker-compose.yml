@@ -1,0 +1,59 @@
+version: "3.9"
+
+name: hivra
+services:
+
+  # 1) Eureka Registry
+  registry:
+    container_name: hivra-registry
+    build:
+      context: ../../hivra-registry-service/         # <--- aggiorna il path se diverso
+      dockerfile: Dockerfile
+    image: hivra/registry:${REGISTRY_TAG}
+    ports:
+      - "${REGISTRY_PORT}:8761"
+    environment:
+      # Forziamo profilo e overridiamo eventuali URL hardcoded
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES}
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
+      EUREKA_CLIENT_FETCH_REGISTRY: "false"
+      # opzionali JVM
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8761/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - hivra-net
+
+  # 2) API Gateway
+  gateway:
+    container_name: hivra-gateway
+    build:
+      context: ../../hivra-api-gateway/           # <--- aggiorna il path se diverso
+      dockerfile: Dockerfile
+    image: hivra/gateway:${GATEWAY_TAG}
+    depends_on:
+      registry:
+        condition: service_healthy
+    ports:
+      - "${GATEWAY_PORT}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES}
+      # In container NON usare localhost: punta al servizio "registry" via DNS di Docker
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://hivra-registry-service:8761/eureka"
+      # (Se nel tuo yml c'è trailing slash, va bene lo stesso)
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - hivra-net
+
+networks:
+  hivra-net:
+    name: hivra-net
+    driver: bridge
